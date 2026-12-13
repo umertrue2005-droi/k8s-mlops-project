@@ -28,7 +28,7 @@ flowchart LR
 .
 ├── infra/terraform/          # 1.x / 2.x  Terraform: providers.tf, main.tf, variables.tf, outputs.tf
 ├── k8s/
-│   ├── kubeflow/             # 3.x  kustomize manifests for Kubeflow Pipelines 2.4.1
+│   ├── kubeflow/             # 3.x  kustomize manifests for Kubeflow Pipelines 2.18.3
 │   ├── mlflow/               # 5.x  MLflow tracking server + model registry
 │   └── model-serving/        # 6.x / 7.x  Deployment (3 replicas), Service, PDB, NGINX Ingress
 ├── pipeline/                 # 4.x  KFP pipeline (iris_pipeline.py) + runner (run_pipeline.py)
