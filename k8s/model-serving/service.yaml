@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: iris-model
+  labels:
+    app: iris-model
+spec:
+  type: ClusterIP
+  selector:
+    app: iris-model
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

@@ -1,0 +1,10 @@
+# Keep at least 2 replicas up during node drains / upgrades
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: iris-model
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: iris-model

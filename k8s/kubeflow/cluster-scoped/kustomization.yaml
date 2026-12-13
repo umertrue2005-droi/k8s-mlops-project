@@ -1,0 +1,6 @@
+# Step 3.2 (part 1): Kubeflow Pipelines CRDs, namespace and cluster roles.
+# Apply with:  kubectl apply -k k8s/kubeflow/cluster-scoped
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - github.com/kubeflow/pipelines/manifests/kustomize/cluster-scoped-resources?ref=2.4.1

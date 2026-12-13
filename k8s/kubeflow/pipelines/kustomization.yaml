@@ -1,0 +1,8 @@
+# Step 3.2 (part 2): Kubeflow Pipelines (UI, API server, MySQL, MinIO, Argo workflow controller).
+# Apply AFTER the cluster-scoped resources and CRDs are ready:
+#   kubectl wait --for condition=established --timeout=60s crd/applications.app.k8s.io
+#   kubectl apply -k k8s/kubeflow/pipelines
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - github.com/kubeflow/pipelines/manifests/kustomize/env/platform-agnostic?ref=2.4.1

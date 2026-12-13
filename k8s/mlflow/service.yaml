@@ -1,0 +1,14 @@
+# In-cluster URL: http://mlflow.mlflow.svc.cluster.local:5000
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+  labels:
+    app: mlflow
+spec:
+  selector:
+    app: mlflow
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000

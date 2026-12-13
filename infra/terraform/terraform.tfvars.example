@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars and adjust to your machine.
+# If your laptop has less than 16 GB RAM, use nodes = 1 and memory = "7g".
+cluster_name = "mlops"
+nodes        = 2
+cpus         = 4
+memory       = "6g"

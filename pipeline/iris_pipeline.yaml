@@ -1,0 +1,409 @@
+# PIPELINE DEFINITION
+# Name: iris-training-pipeline
+# Description: Preprocess -> Train -> Evaluate -> Package & register in MLflow (Staging -> Production)
+# Inputs:
+#    accuracy_threshold: float [Default: 0.85]
+#    max_depth: int [Default: 5.0]
+#    mlflow_tracking_uri: str [Default: 'http://mlflow.mlflow.svc.cluster.local:5000']
+#    n_estimators: int [Default: 100.0]
+#    random_state: int [Default: 42.0]
+#    registered_model_name: str [Default: 'iris-classifier']
+#    test_size: float [Default: 0.2]
+components:
+  comp-evaluate-model:
+    executorLabel: exec-evaluate-model
+    inputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+        test_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+      parameters:
+        Output:
+          parameterType: NUMBER_DOUBLE
+  comp-preprocess-data:
+    executorLabel: exec-preprocess-data
+    inputDefinitions:
+      parameters:
+        random_state:
+          parameterType: NUMBER_INTEGER
+        test_size:
+          parameterType: NUMBER_DOUBLE
+    outputDefinitions:
+      artifacts:
+        test_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        train_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-register-model:
+    executorLabel: exec-register-model
+    inputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+        test_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        accuracy:
+          parameterType: NUMBER_DOUBLE
+        accuracy_threshold:
+          parameterType: NUMBER_DOUBLE
+        max_depth:
+          parameterType: NUMBER_INTEGER
+        mlflow_tracking_uri:
+          parameterType: STRING
+        n_estimators:
+          parameterType: NUMBER_INTEGER
+        registered_model_name:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        Output:
+          parameterType: STRING
+  comp-train-model:
+    executorLabel: exec-train-model
+    inputDefinitions:
+      artifacts:
+        train_data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        max_depth:
+          parameterType: NUMBER_INTEGER
+        n_estimators:
+          parameterType: NUMBER_INTEGER
+        random_state:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-evaluate-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - evaluate_model
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.10.1'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"'  &&\
+          \  python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.5.2'\
+          \ 'pandas==2.2.3' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef evaluate_model(\n    test_data: Input[Dataset],\n    model: Input[Model],\n\
+          \    metrics: Output[Metrics],\n) -> float:\n    import joblib\n    import\
+          \ pandas as pd\n    from sklearn.metrics import accuracy_score, classification_report,\
+          \ f1_score\n\n    df = pd.read_csv(test_data.path)\n    X, y = df.drop(columns=[\"\
+          target\"]), df[\"target\"]\n    clf = joblib.load(model.path)\n    preds\
+          \ = clf.predict(X)\n\n    acc = float(accuracy_score(y, preds))\n    f1\
+          \ = float(f1_score(y, preds, average=\"macro\"))\n    metrics.log_metric(\"\
+          accuracy\", acc)\n    metrics.log_metric(\"f1_macro\", f1)\n\n    print(classification_report(y,\
+          \ preds))\n    print(f\"accuracy={acc:.4f}  f1_macro={f1:.4f}\")\n    return\
+          \ acc\n\n"
+        image: python:3.10-slim
+    exec-preprocess-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - preprocess_data
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.10.1'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"'  &&\
+          \  python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.5.2'\
+          \ 'pandas==2.2.3' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef preprocess_data(\n    test_size: float,\n    random_state: int,\n\
+          \    train_data: Output[Dataset],\n    test_data: Output[Dataset],\n):\n\
+          \    import pandas as pd\n    from sklearn.datasets import load_iris\n \
+          \   from sklearn.model_selection import train_test_split\n\n    iris = load_iris(as_frame=True)\n\
+          \    df = iris.frame.copy()\n    df.columns = [\"sepal_length\", \"sepal_width\"\
+          , \"petal_length\", \"petal_width\", \"target\"]\n\n    # basic cleaning\n\
+          \    before = len(df)\n    df = df.dropna().drop_duplicates()\n    print(f\"\
+          Rows: {before} -> {len(df)} after dropping NA/duplicates\")\n\n    train,\
+          \ test = train_test_split(\n        df, test_size=test_size, random_state=random_state,\
+          \ stratify=df[\"target\"]\n    )\n    train.to_csv(train_data.path, index=False)\n\
+          \    test.to_csv(test_data.path, index=False)\n    print(f\"Train: {train.shape},\
+          \ Test: {test.shape}\")\n\n"
+        image: python:3.10-slim
+    exec-register-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - register_model
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.10.1'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"'  &&\
+          \  python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.5.2'\
+          \ 'pandas==2.2.3' 'mlflow==2.16.2' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef register_model(\n    model: Input[Model],\n    test_data: Input[Dataset],\n\
+          \    accuracy: float,\n    accuracy_threshold: float,\n    mlflow_tracking_uri:\
+          \ str,\n    registered_model_name: str,\n    n_estimators: int,\n    max_depth:\
+          \ int,\n) -> str:\n    import time\n\n    import joblib\n    import mlflow\n\
+          \    import mlflow.sklearn\n    import pandas as pd\n    from mlflow.models\
+          \ import infer_signature\n    from mlflow.tracking import MlflowClient\n\
+          \n    if accuracy < accuracy_threshold:\n        raise ValueError(\n   \
+          \         f\"Accuracy {accuracy:.4f} is below threshold {accuracy_threshold};\
+          \ not registering.\"\n        )\n\n    mlflow.set_tracking_uri(mlflow_tracking_uri)\n\
+          \    mlflow.set_experiment(\"iris-kubeflow\")\n\n    clf = joblib.load(model.path)\n\
+          \    X = pd.read_csv(test_data.path).drop(columns=[\"target\"])\n    signature\
+          \ = infer_signature(X, clf.predict(X))\n\n    # 5 / 5.1: package the model\
+          \ in MLflow format and register it\n    with mlflow.start_run(run_name=\"\
+          kfp-iris-training\") as run:\n        mlflow.log_params({\"n_estimators\"\
+          : n_estimators, \"max_depth\": max_depth})\n        mlflow.log_metric(\"\
+          accuracy\", accuracy)\n        mlflow.sklearn.log_model(\n            sk_model=clf,\n\
+          \            artifact_path=\"model\",\n            signature=signature,\n\
+          \            input_example=X.head(3),\n            registered_model_name=registered_model_name,\n\
+          \        )\n        run_id = run.info.run_id\n\n    client = MlflowClient()\n\
+          \    version = max(\n        int(mv.version)\n        for mv in client.search_model_versions(f\"\
+          name='{registered_model_name}'\")\n        if mv.run_id == run_id\n    )\n\
+          \n    # wait until the version is READY\n    for _ in range(30):\n     \
+          \   mv = client.get_model_version(registered_model_name, str(version))\n\
+          \        if mv.status == \"READY\":\n            break\n        time.sleep(2)\n\
+          \n    # 5.2: transition model stage  Staging -> Production\n    client.transition_model_version_stage(registered_model_name,\
+          \ str(version), \"Staging\")\n    print(f\"{registered_model_name} v{version}\
+          \ -> Staging\")\n    client.transition_model_version_stage(\n        registered_model_name,\
+          \ str(version), \"Production\", archive_existing_versions=True\n    )\n\
+          \    print(f\"{registered_model_name} v{version} -> Production (older versions\
+          \ archived)\")\n\n    return f\"models:/{registered_model_name}/{version}\"\
+          \n\n"
+        image: python:3.10-slim
+    exec-train-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train_model
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.10.1'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"'  &&\
+          \  python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.5.2'\
+          \ 'pandas==2.2.3' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train_model(\n    train_data: Input[Dataset],\n    n_estimators:\
+          \ int,\n    max_depth: int,\n    random_state: int,\n    model: Output[Model],\n\
+          ):\n    import joblib\n    import pandas as pd\n    from sklearn.ensemble\
+          \ import RandomForestClassifier\n    from sklearn.pipeline import Pipeline\n\
+          \    from sklearn.preprocessing import StandardScaler\n\n    df = pd.read_csv(train_data.path)\n\
+          \    X, y = df.drop(columns=[\"target\"]), df[\"target\"]\n\n    clf = Pipeline(\n\
+          \        [\n            (\"scaler\", StandardScaler()),\n            (\n\
+          \                \"rf\",\n                RandomForestClassifier(\n    \
+          \                n_estimators=n_estimators,\n                    max_depth=max_depth,\n\
+          \                    random_state=random_state,\n                ),\n  \
+          \          ),\n        ]\n    )\n    clf.fit(X, y)\n    joblib.dump(clf,\
+          \ model.path)\n\n    model.metadata[\"framework\"] = \"scikit-learn\"\n\
+          \    model.metadata[\"n_estimators\"] = n_estimators\n    model.metadata[\"\
+          max_depth\"] = max_depth\n    print(f\"Model trained and saved to {model.path}\"\
+          )\n\n"
+        image: python:3.10-slim
+pipelineInfo:
+  description: Preprocess -> Train -> Evaluate -> Package & register in MLflow (Staging
+    -> Production)
+  name: iris-training-pipeline
+root:
+  dag:
+    tasks:
+      evaluate-model:
+        cachingOptions: {}
+        componentRef:
+          name: comp-evaluate-model
+        dependentTasks:
+        - preprocess-data
+        - train-model
+        inputs:
+          artifacts:
+            model:
+              taskOutputArtifact:
+                outputArtifactKey: model
+                producerTask: train-model
+            test_data:
+              taskOutputArtifact:
+                outputArtifactKey: test_data
+                producerTask: preprocess-data
+        taskInfo:
+          name: C - Evaluate model
+      preprocess-data:
+        cachingOptions: {}
+        componentRef:
+          name: comp-preprocess-data
+        inputs:
+          parameters:
+            random_state:
+              componentInputParameter: random_state
+            test_size:
+              componentInputParameter: test_size
+        taskInfo:
+          name: A - Load & preprocess data
+      register-model:
+        cachingOptions: {}
+        componentRef:
+          name: comp-register-model
+        dependentTasks:
+        - evaluate-model
+        - preprocess-data
+        - train-model
+        inputs:
+          artifacts:
+            model:
+              taskOutputArtifact:
+                outputArtifactKey: model
+                producerTask: train-model
+            test_data:
+              taskOutputArtifact:
+                outputArtifactKey: test_data
+                producerTask: preprocess-data
+          parameters:
+            accuracy:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: evaluate-model
+            accuracy_threshold:
+              componentInputParameter: accuracy_threshold
+            max_depth:
+              componentInputParameter: max_depth
+            mlflow_tracking_uri:
+              componentInputParameter: mlflow_tracking_uri
+            n_estimators:
+              componentInputParameter: n_estimators
+            registered_model_name:
+              componentInputParameter: registered_model_name
+        taskInfo:
+          name: D - Package & register (MLflow)
+      train-model:
+        cachingOptions: {}
+        componentRef:
+          name: comp-train-model
+        dependentTasks:
+        - preprocess-data
+        inputs:
+          artifacts:
+            train_data:
+              taskOutputArtifact:
+                outputArtifactKey: train_data
+                producerTask: preprocess-data
+          parameters:
+            max_depth:
+              componentInputParameter: max_depth
+            n_estimators:
+              componentInputParameter: n_estimators
+            random_state:
+              componentInputParameter: random_state
+        taskInfo:
+          name: B - Train model
+  inputDefinitions:
+    parameters:
+      accuracy_threshold:
+        defaultValue: 0.85
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      max_depth:
+        defaultValue: 5.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      mlflow_tracking_uri:
+        defaultValue: http://mlflow.mlflow.svc.cluster.local:5000
+        isOptional: true
+        parameterType: STRING
+      n_estimators:
+        defaultValue: 100.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      random_state:
+        defaultValue: 42.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      registered_model_name:
+        defaultValue: iris-classifier
+        isOptional: true
+        parameterType: STRING
+      test_size:
+        defaultValue: 0.2
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.10.1

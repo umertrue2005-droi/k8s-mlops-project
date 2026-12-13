@@ -1,0 +1,75 @@
+# Step 6.1 + 7.1: Serve the Production model from the MLflow Model Registry
+# with a Kubernetes Deployment (which manages a ReplicaSet of 3 pods).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iris-model
+  labels:
+    app: iris-model
+spec:
+  replicas: 3                       # 7.1: minimum 3 (scale up to 5 with kubectl scale)
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: iris-model
+  template:
+    metadata:
+      labels:
+        app: iris-model
+    spec:
+      # 7.8: spread the replicas across nodes as evenly as possible
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: iris-model
+      containers:
+        - name: model-server
+          image: iris-model-server:1.0      # built inside Minikube (see README step 6)
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MLFLOW_TRACKING_URI
+              value: http://mlflow.mlflow.svc.cluster.local:5000
+            - name: MODEL_URI
+              value: models:/iris-classifier/Production
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          ports:
+            - containerPort: 8080
+              name: http
+          startupProbe:                  # model download can take a moment
+            httpGet:
+              path: /ping
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 8080
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: 8080
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi
